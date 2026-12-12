@@ -43,6 +43,17 @@ describe("bounded diagnostics and explicit inactive-session cleanup", () => {
     expect(report.checks[0]).toMatchObject({ name: expect.stringContaining("abandoned-session:"), category: "sessions", status: "warn", message: expect.any(String), fixable: false });
   });
 
+  it("puts the summary first after the engine reorders object keys", async () => {
+    const trigger = sdk.trigger.bind(sdk);
+    sdk.trigger = async (input, data) => {
+      const result = await trigger(input, data);
+      const id = typeof input === "string" ? input : input.function_id;
+      return id === "mem::diagnose" ? Object.fromEntries(Object.entries(result as object).sort(([a], [b]) => a.localeCompare(b))) : result;
+    };
+    const response = await sdk.trigger("mcp::tools::call", { headers: {}, body: { name: "memory_diagnose", arguments: { categories: "sessions" } } }) as any;
+    expect(Object.keys(JSON.parse(response.body.content[0].text))[0]).toBe("summary");
+  });
+
   it("pages every unchanged row exactly once, including with a higher requested limit", async () => {
     for (let i = 0; i < 230; i++) await kv.set(KV.sessions, `s-${i}`, session(`s-${i}`));
     const names: string[] = [];
