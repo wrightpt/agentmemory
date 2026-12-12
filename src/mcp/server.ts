@@ -1449,7 +1449,8 @@ export function registerMcpEndpoints(
                   : {}),
               },
             });
-            return { status_code: 200, body: { content: [{ type: "text", text: JSON.stringify(diagResult, null, 2) }] } };
+            const report = diagResult as Record<string, unknown>;
+            return { status_code: 200, body: { content: [{ type: "text", text: JSON.stringify({ summary: report.summary, ...report }, null, 2) }] } };
           }
 
           case "memory_diagnostic_followup": {
