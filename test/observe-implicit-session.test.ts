@@ -15,11 +15,14 @@ function mockKV() {
       store.get(scope)!.set(key, data);
       return data;
     },
-    update: async (scope: string, key: string, updates: Array<{ path: string; value: unknown }>) => {
+    update: async (scope: string, key: string, updates: Array<{ type?: string; path: string; value?: unknown }>) => {
       const m = store.get(scope);
       if (!m) return;
       const v = (m.get(key) as Record<string, unknown>) ?? {};
-      for (const u of updates) v[u.path] = u.value;
+      for (const u of updates) {
+        if (u.type === "remove") delete v[u.path];
+        else v[u.path] = u.value;
+      }
       m.set(key, v);
     },
     delete: async (scope: string, key: string) => {
@@ -59,6 +62,22 @@ function mockSdk() {
 describe("observe implicit session create (#638)", () => {
   beforeEach(() => {
     vi.resetModules();
+  });
+
+  it("reactivates an abandoned session when observation traffic resumes", async () => {
+    const { registerObserveFunction } = await import("../src/functions/observe.js");
+    const sdk = mockSdk();
+    const kv = mockKV();
+    registerObserveFunction(sdk as never, kv as never);
+    await kv.set("mem:sessions", "resumed", {
+      id: "resumed", project: "test", cwd: "/test", status: "abandoned",
+      startedAt: "2025-01-01T00:00:00Z", endedAt: "2025-01-02T00:00:00Z", observationCount: 2,
+    });
+    const result = await sdk.trigger("mem::observe", { sessionId: "resumed", project: "test", cwd: "/test", hookType: "prompt_submit", timestamp: new Date().toISOString(), data: { prompt: "Investigate the resumed observer state" } }) as { observationId: string };
+    expect(result.observationId).toBeTruthy();
+    const row = await kv.get<Record<string, unknown>>("mem:sessions", "resumed");
+    expect(row).toMatchObject({ status: "active", observationCount: 3, updatedAt: expect.any(String) });
+    expect(row).not.toHaveProperty("endedAt");
   });
 
   it("creates the session on first observe when project+cwd present and session record missing", async () => {

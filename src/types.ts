@@ -1362,6 +1362,8 @@ export interface DiagnosticCheck {
   status: "pass" | "warn" | "fail";
   message: string;
   fixable: boolean;
+  timestamp?: string;
+  fieldsTruncated?: boolean;
 }
 
 export interface MeshPeer {

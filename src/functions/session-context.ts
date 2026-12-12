@@ -60,7 +60,7 @@ export function registerSessionContextFunction(sdk: ISdk, kv: StateKV): void {
     if (!data?.sessionId || typeof data.sessionId !== "string") {
       return { success: false, error: "sessionId is required" };
     }
-    return withKeyedLock(`session-context:${data.sessionId}`, async () => {
+    return withKeyedLock(`obs:${data.sessionId}`, async () => {
       const session = await kv.get<Session>(KV.sessions, data.sessionId);
       if (!session) {
         return { success: false, error: "session not found", sessionId: data.sessionId };
