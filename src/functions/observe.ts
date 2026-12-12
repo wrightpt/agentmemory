@@ -320,7 +320,7 @@ export function registerObserveFunction(
         if (session) {
           const updatedAt = new Date().toISOString();
           const changedContext: string[] = [];
-          const updates: Array<{ type: "set"; path: string; value: unknown }> = [
+          const updates: Array<{ type: string; path: string; value?: unknown }> = [
             { type: "set", path: "updatedAt", value: updatedAt },
             {
               type: "set",
@@ -330,6 +330,10 @@ export function registerObserveFunction(
                 : (session.observationCount || 0) + 1,
             },
           ];
+          if (session.status === "abandoned") {
+            updates.push({ type: "set", path: "status", value: "active" });
+            updates.push({ type: "remove", path: "endedAt" });
+          }
           for (const field of SESSION_CONTEXT_FIELDS) {
             const value = contextValues[field];
             if (typeof value !== "string" || !value.trim()) continue;

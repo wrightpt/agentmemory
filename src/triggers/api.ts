@@ -1,3 +1,4 @@
+import { diagnosticOptions } from "../functions/diagnostic-report.js";
 import { TriggerAction, type ISdk, type ApiRequest, type EnqueueResult } from "iii-sdk";
 import type {
   Session,
@@ -805,7 +806,7 @@ export function registerApiTriggers(
         ...(title ? { firstPrompt: title.slice(0, 200) } : {}),
         ...(agentId ? { agentId } : {}),
       };
-      await kv.set(KV.sessions, sessionId, session);
+      await withKeyedLock(`obs:${sessionId}`, () => kv.set(KV.sessions, sessionId, session));
       const contextResult = await sdk.trigger<
         {
           sessionId: string;
@@ -881,10 +882,12 @@ export function registerApiTriggers(
           body: { error: "sessionId is required and must be a non-empty string" },
         };
       }
-      await kv.update(KV.sessions, sessionId, [
-        { type: "set", path: "endedAt", value: new Date().toISOString() },
-        { type: "set", path: "status", value: "completed" },
-      ]);
+      await withKeyedLock(`obs:${sessionId}`, async () => {
+        await kv.update(KV.sessions, sessionId, [
+          { type: "set", path: "endedAt", value: new Date().toISOString() },
+          { type: "set", path: "status", value: "completed" },
+        ]);
+      });
       // Fan out session-stopped lifecycle (non-blocking).
       triggerDetached(
         sdk,
@@ -4042,6 +4045,12 @@ export function registerApiTriggers(
     const denied = checkAuth(req, secret);
     if (denied) return denied;
     const body = (req.body as Record<string, unknown>) || {};
+    let options;
+    try {
+      options = diagnosticOptions(body);
+    } catch (error) {
+      return { status_code: 400, body: { error: (error as Error).message } };
+    }
     const categories = Array.isArray(body.categories)
       ? body.categories.filter(
           (category): category is string =>
@@ -4058,6 +4067,7 @@ export function registerApiTriggers(
       function_id: "mem::diagnose",
       payload: {
         categories,
+        ...options,
         ...(access?.success
           ? { accessContext: access.context }
           : {}),
@@ -4071,7 +4081,7 @@ export function registerApiTriggers(
     const denied = checkAuth(req, secret);
     if (denied) return denied;
     const body = req.body as Record<string, unknown>;
-    const result = await sdk.trigger({ function_id: "mem::heal", payload: body || {} });
+    const result = await sdk.trigger({ function_id: "mem::heal", payload: { categories: body?.categories, dryRun: body?.dryRun === true, sessionIds: body?.sessionIds } });
     return { status_code: 200, body: result };
   });
   sdk.registerTrigger({ type: "http", function_id: "api::heal", config: { api_path: "/agentmemory/diagnostics/heal", http_method: "POST" } });

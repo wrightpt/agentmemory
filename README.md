@@ -1021,7 +1021,7 @@ npm install @xenova/transformers
 | `memory_sketch_create` | Ephemeral action graphs |
 | `memory_sketch_promote` | Promote to permanent |
 | `memory_crystallize` | Compact action chains |
-| `memory_diagnose` | Health checks |
+| `memory_diagnose` | [Bounded health summaries, paginated checks, and session hygiene](docs/recipes/bounded-diagnostics.md) |
 | `memory_diagnostic_followup` | Read-only follow-up-rate diagnostic |
 | `memory_enrich_session` | LLM-enrich a session's observations |
 | `memory_flow_compress` | Persist an LLM summary of completed actions |

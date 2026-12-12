@@ -1,3 +1,4 @@
+import { diagnosticOptions } from "../functions/diagnostic-report.js";
 import type { ISdk, ApiRequest } from "iii-sdk";
 import type { StateKV } from "../state/kv.js";
 import { KV } from "../state/schema.js";
@@ -1423,6 +1424,12 @@ export function registerMcpEndpoints(
           }
 
           case "memory_diagnose": {
+            let options;
+            try {
+              options = diagnosticOptions(args);
+            } catch (error) {
+              return { status_code: 400, body: { error: (error as Error).message } };
+            }
             const diagCats = typeof args.categories === "string" && args.categories.trim()
               ? args.categories.split(",").map((s: string) => s.trim()).filter(Boolean)
               : undefined;
@@ -1436,6 +1443,7 @@ export function registerMcpEndpoints(
               function_id: "mem::diagnose",
               payload: {
                 categories: diagCats,
+                ...options,
                 ...(access?.success
                   ? { accessContext: access.context }
                   : {}),
@@ -1463,6 +1471,7 @@ export function registerMcpEndpoints(
               : undefined;
             const healResult = await sdk.trigger({ function_id: "mem::heal", payload: {
               categories: healCats,
+              sessionIds: args.sessionIds,
               dryRun: args.dryRun === true || args.dryRun === "true",
             } });
             return { status_code: 200, body: { content: [{ type: "text", text: JSON.stringify(healResult, null, 2) }] } };

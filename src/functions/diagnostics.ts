@@ -1,3 +1,5 @@
+import { diagnosticOptions, diagnosticReport, type DiagnosticOptions } from "./diagnostic-report.js";
+import { isInactiveSession, sessionLastActivity } from "./session-inactivity.js";
 import type { ISdk } from "iii-sdk";
 import { writeVersionedLease } from "./action-lease-observation.js";
 import { actionProject, getWorkAuthority } from "../state/work-authority.js";
@@ -57,12 +59,12 @@ const ALL_CATEGORIES = [
   "mesh",
 ];
 
-const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 
 export function registerDiagnosticsFunction(sdk: ISdk, kv: StateKV): void {
   sdk.registerFunction("mem::diagnose", 
-    async (data: { categories?: string[]; accessContext?: unknown }) => {
+    async (data: { categories?: string[]; accessContext?: unknown } & DiagnosticOptions) => {
+      const options = diagnosticOptions({ ...data });
       const categories = data.categories && data.categories.length > 0
         ? data.categories.filter((c) => ALL_CATEGORIES.includes(c))
         : ALL_CATEGORIES;
@@ -326,14 +328,14 @@ export function registerDiagnosticsFunction(sdk: ISdk, kv: StateKV): void {
 
         for (const session of sessions) {
           if (
-            session.status === "active" &&
-            now - new Date(session.startedAt).getTime() > TWENTY_FOUR_HOURS_MS
+            isInactiveSession(session, now)
           ) {
             checks.push({
               name: `abandoned-session:${session.id}`,
               category: "sessions",
               status: "warn",
-              message: `Session ${session.id} has been active for over 24 hours`,
+              message: `Session ${session.id} has had no recorded activity for over 24 hours`,
+              timestamp: sessionLastActivity(session)!,
               fixable: false,
             });
             sessionIssues++;
@@ -806,19 +808,15 @@ export function registerDiagnosticsFunction(sdk: ISdk, kv: StateKV): void {
         }
       }
 
-      const summary = {
-        pass: checks.filter((c) => c.status === "pass").length,
-        warn: checks.filter((c) => c.status === "warn").length,
-        fail: checks.filter((c) => c.status === "fail").length,
-        fixable: checks.filter((c) => c.fixable).length,
-      };
-
-      return { success: true, checks, summary };
+      return diagnosticReport(checks, options);
     },
   );
 
   sdk.registerFunction("mem::heal", 
-    async (data: { categories?: string[]; dryRun?: boolean }) => {
+    async (data: { categories?: string[]; dryRun?: boolean; sessionIds?: string[] }) => {
+      if (data.sessionIds !== undefined && (!Array.isArray(data.sessionIds) || data.sessionIds.length > 100 || data.sessionIds.some(id => typeof id !== "string" || !id.trim() || id.length > 512))) {
+        throw new Error("sessionIds must contain at most 100 non-empty IDs of at most 512 characters");
+      }
       const dryRun = data.dryRun ?? false;
       const categories = data.categories && data.categories.length > 0
         ? data.categories.filter((c) => ALL_CATEGORIES.includes(c))
@@ -828,6 +826,29 @@ export function registerDiagnosticsFunction(sdk: ISdk, kv: StateKV): void {
       let skipped = 0;
       const details: string[] = [];
       const now = Date.now();
+
+      if (data.categories?.includes("sessions") && data.sessionIds?.length) {
+        for (const id of new Set(data.sessionIds)) {
+          const didFix = await withKeyedLock(`obs:${id}`, async () => {
+            const session = await kv.get<Session>(KV.sessions, id);
+            if (!session || !isInactiveSession(session, now)) return false;
+            if (!dryRun) {
+              const timestamp = new Date(now).toISOString();
+              await kv.update(KV.sessions, id, [
+                { type: "set", path: "status", value: "abandoned" },
+                { type: "set", path: "endedAt", value: timestamp },
+              ]);
+              await recordAudit(kv, "heal", "mem::heal", [id], {
+                reason: "inactive-session", previousStatus: "active", newStatus: "abandoned",
+                lastActivity: sessionLastActivity(session),
+              });
+            }
+            return true;
+          });
+          if (didFix) fixed++; else skipped++;
+        }
+        details.push(`${dryRun ? "[dry-run] Would abandon" : "Abandoned"} ${fixed} inactive session records; skipped ${skipped}`);
+      }
 
       if (categories.includes("actions")) {
         const actions = await kv.list<Action>(KV.actions);

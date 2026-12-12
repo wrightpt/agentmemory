@@ -853,10 +853,13 @@ export const V051_TOOLS: McpToolDef[] = [
   {
     name: "memory_diagnose",
     description:
-      "Run health checks across all subsystems (actions, leases, sentinels, sketches, signals, sessions, memories, mesh). Identifies stuck, orphaned, and inconsistent state.",
+      "Run health checks across all subsystems (actions, leases, sentinels, sketches, signals, sessions, memories, mesh). Returns complete counts and bounded detail pages (under 16 KiB); use nextOffset to continue.",
     inputSchema: {
       type: "object",
       properties: {
+        limit: { type: "integer", minimum: 1, maximum: 500, description: "Maximum detail rows (default 50); byte budget may return fewer" },
+        offset: { type: "integer", minimum: 0, description: "nextOffset from a previous page with the same categories (default 0)" },
+        summaryOnly: { type: "boolean", description: "Return complete counts without detail rows (default false)" },
         categories: {
           type: "string",
           description: "Comma-separated categories to check (default all)",
@@ -871,6 +874,7 @@ export const V051_TOOLS: McpToolDef[] = [
     inputSchema: {
       type: "object",
       properties: {
+        sessionIds: { type: "array", maxItems: 100, items: { type: "string", minLength: 1, maxLength: 512 }, description: "Explicit inactive session IDs to abandon, only with categories=sessions; verify these are not live before submitting" },
         categories: {
           type: "string",
           description: "Comma-separated categories to heal (default all)",
